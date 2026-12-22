@@ -102,8 +102,13 @@
   const baseOf = (mode, x, e) => (mode === "cash" ? x + e : mode === "kensho" && x <= KENSHO ? 0 : x);
   const formula = (b) => (b <= LINE ? `${yen(b)}×10.21％` : `(${yen(b)}−100万円)×20.42％＋102,100円`);
 
+  // 2026-12-24 以降の日の問題（と、日付の無い練習・とことん）だけ新しい選び肢の作り方にする（過去の日は変えない）
+  const FRESH_FROM = "2026-12-24";
+  const isFresh = (tag) => { const m = /\|(\d{4}-\d\d-\d\d):/.exec(String(tag || "")); return !m || m[1] >= FRESH_FROM; };
+
   function maker(id, mode, sent, lo, hi, step, elo, ehi) {
-    return (R) => {
+    return (R, _lv, tag) => {
+      const fresh = isFresh(tag);
       const n = Math.floor((hi - lo) / step), x0 = lo + ri(R, 0, n) * step, e0 = elo ? elo + ri(R, 0, Math.floor((ehi - elo) / 1000)) * 1000 : 0;
       // inc は、税抜きの額 x0 に消費税10％を足した全体を書く。sep は消費税（x0 の10％）を ＃ に書く
       const x = mode === "inc" ? (x0 * 11) / 10 : x0, e = mode === "sep" ? x0 / 10 : e0;
@@ -122,7 +127,16 @@
       const wrong0 = [...cand].filter(ok);
       // 足りないときは、答えの1割ずつ上と下の額（100円単位）を足す（どの問題も選び肢は4つ）
       for (const k of [1, -1, 2, -2, 3, 4, 5, 6]) { if (new Set(wrong0).size >= 3) break; const v = Math.round((ans * (1 + k / 10)) / 100) * 100 || 100 * (k + 8); if (ok(v) && !wrong0.includes(v)) wrong0.push(v); }
-      const wrong = pickN(R, [...new Set(wrong0)].sort((p, q) => p - q), 3);
+      let wrong;
+      if (!fresh) wrong = pickN(R, [...new Set(wrong0)].sort((p, q) => p - q), 3);
+      else {
+        // 2026-12-24 から：正解が大きさの何番目になるかを先に決め、その数だけ正解より小さい・大きいまちがいを選ぶ（正解がいつも真ん中にならないように）
+        const pool = new Set(wrong0);
+        for (const k of [1, 2, 3, 4, 5, 6, 7, 8, 9]) for (const d of [-1, 1]) { const v = Math.round((ans * (1 + (d * k) / 10)) / 100) * 100; if (ok(v)) pool.add(v); }
+        const lowV = [...pool].filter((v) => v < ans).sort((p, q) => p - q), highV = [...pool].filter((v) => v > ans).sort((p, q) => p - q);
+        const r = Math.min(Math.max(ri(R, 0, 3), 3 - highV.length), lowV.length);
+        wrong = [...pickN(R, lowV, r), ...pickN(R, highV, 3 - r)];
+      }
       const opts = shuffle(R, [ans, ...wrong]).map(label);
       const full = base === 0 ? `${sentence} → 1回50,000円以下の懸賞の賞金なので、源泉徴収しなくてよい` : `${sentence} → 対象は${yen(base)}。${formula(base)}＝${yen(ans)}（1円未満は切り捨て）`;
       return { type: "act", q: `${sentence}　源泉徴収税額は？`, opts, ans: label(ans), rev: false, full, amt: x, ext: e, base, tax: ans, v: e ? `${x}/${e}` : `${x}` };
@@ -144,7 +158,7 @@
   function make(tag) {
     const [kind] = String(tag).split("|"), k = BY[kind];
     if (!k) return null;
-    const p = k.make(rng(seedOf(tag)), k.lv);
+    const p = k.make(rng(seedOf(tag)), k.lv, tag);
     return { tag, kind, lv: k.lv, name: k.name, look: k.look, key: k.key, why: k.why, grp: k.grp, gwhy: GRP_WHY[k.grp], media: MEDIA[k.col], src: k.src.map((s) => SRC[s]), ...p };
   }
   const keyOf = (P) => `${P.kind}:${P.q}:${P.opts.slice().sort().join("/")}`;
